@@ -2,8 +2,7 @@ import {join as pathJoin} from 'node:path'
 import {mkdir, writeFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {availableParallelism} from 'node:os'
-import {exportsOf, list, helmertToWgs84} from './projinfo.js'
-import {toTransformation} from './helmert.js'
+import {exportsOf, list, shiftToWgs84} from './projinfo.js'
 
 const kinds = {
 	ProjectedCRS: 'CRS-PROJCRS',
@@ -36,15 +35,15 @@ const describe = async (id) => {
 
 	const horizontal = json.components ? json.components[0] : json
 	if (/^(Geographic|Projected)CRS$/.test(horizontal.type)) {
-		const {id: hId} = horizontal
-		const best = await helmertToWgs84(hId ? `${hId.authority}:${hId.code}` : JSON.stringify(horizontal))
-		accuracy = best.accuracy
-		if (best.helmert) {
+		const refTo = ({id, ...crs}) => id ? `${id.authority}:${id.code}` : JSON.stringify(crs)
+		const shift = await shiftToWgs84(refTo(horizontal), refTo(horizontal.base_crs || horizontal))
+		accuracy = shift.accuracy
+		if (shift.transformation) {
 			const bound = {
 				type: 'BoundCRS',
 				source_crs: horizontal,
 				target_crs: wgs84,
-				transformation: toTransformation(best.helmert),
+				transformation: shift.transformation,
 			}
 			const crs = json.components
 				? {...json, components: [bound, ...json.components.slice(1)]}

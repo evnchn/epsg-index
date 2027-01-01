@@ -1,5 +1,5 @@
 import {execFile} from 'node:child_process'
-import {toHelmert, chain} from './helmert.js'
+import {toHelmert, chain, toTransformation} from './helmert.js'
 
 const run = (...args) => new Promise((resolve, reject) => {
 	// An output format that can't express a CRS makes projinfo exit with an error,
@@ -34,29 +34,67 @@ const list = async (authority) => {
 	return codes
 }
 
-// The transformation to WGS 84 that PROJ ranks best, among those that `+towgs84`
-// can express, i.e. without grid files.
-const helmertToWgs84 = async (crs) => {
+const transformationsToWgs84 = async (crs) => {
 	const {stdout, stderr} = await run(
 		'-s', crs, '-t', 'EPSG:4326',
 		'--spatial-test', 'intersects',
 		'-o', 'PROJJSON', '--single-line',
 	)
 	// Esri also has the Moon, Mars, etc.
-	if (stderr.includes('do not belong to the same celestial body')) return {helmert: null, accuracy: null}
+	if (stderr.includes('do not belong to the same celestial body')) return []
 	if (!stdout.startsWith('Candidate operations found: ')) {
 		throw new Error(`projinfo can't look up transformations of ${crs.slice(0, 100)}: ${stderr}`)
 	}
-	const candidates = stdout.split('\n').filter(l => l[0] === '{').map(l => JSON.parse(l))
-	for (const op of candidates) {
+	return stdout.split('\n').filter(l => l[0] === '{').map(l => JSON.parse(l))
+}
+
+// The best ranked one that fits into `+towgs84`.
+const findHelmert = (ops) => {
+	for (const op of ops) {
 		const steps = (op.steps || [op]).filter(s => s.type === 'Transformation').map(toHelmert)
 		if (steps.includes(null)) continue
 		return {
-			helmert: steps.length ? steps.reduce(chain) : null,
+			transformation: steps.length ? toTransformation(steps.reduce(chain)) : null,
 			accuracy: op.accuracy ? Number(op.accuracy) : null,
 		}
 	}
-	return {helmert: null, accuracy: null}
+	return null
 }
 
-export {exportsOf, list, helmertToWgs84}
+const findGrid = (ops) => {
+	const op = ops.find(op => op.type === 'Transformation' && /^(NTv2|HORIZONTAL_SHIFT_GTIFF)$/.test(op.method.name))
+	if (!op) return null
+	return {
+		transformation: {
+			name: op.name,
+			// the only grid method that PROJ exports as `+nadgrids`
+			method: {name: 'NTv2', id: {authority: 'EPSG', code: 9615}},
+			parameters: [{
+				name: 'Latitude and longitude difference file',
+				value: op.parameters[0].value,
+				id: {authority: 'EPSG', code: 8656},
+			}],
+		},
+		accuracy: Number(op.accuracy),
+	}
+}
+
+// `datum` is the geographic CRS that `crs` is based on.
+const shiftToWgs84 = async (crs, datum) => {
+	const ops = await transformationsToWgs84(crs)
+	const own = findHelmert(ops)
+	if (own) return own
+
+	// A shift made for another area is typically 10m off, none at all 200m. Not for
+	// Esri's, some of which are on a datum that wasn't used there, e.g. Hawaii on NAD27.
+	if (crs.startsWith('EPSG:')) {
+		ops.push(...await transformationsToWgs84(datum))
+		const borrowed = findHelmert(ops)
+		if (borrowed) return {...borrowed, accuracy: null}
+	}
+
+	// Without the grid file, Proj4js returns NaN instead of a wrong place.
+	return findGrid(ops) || {transformation: null, accuracy: null}
+}
+
+export {exportsOf, list, shiftToWgs84}

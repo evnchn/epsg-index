@@ -64,6 +64,7 @@ const controlPoints = [
 	['5174', 'Molodensky-Badekas', [199927.927, 293827.493], [127.0, 36.145]],
 	['6991', 'inverse', [193346.087, 585940.482], [34.93, 31.365]],
 	['4197', 'two chained shifts', [13.54613949, 9.39574256], [13.545, 9.395]],
+	['2042', 'borrowed from the rest of the country', [687031.716, 830966.983], [-7.30466770, 7.51852392]],
 ]
 
 test('proj4 strings put known points in the right place', (t) => {
@@ -72,5 +73,13 @@ test('proj4 strings put known points in the right place', (t) => {
 		const metres = Math.hypot((x - lon) * Math.cos(lat * Math.PI / 180), y - lat) * 111320
 		t.ok(metres < 1, `EPSG:${code} (${shift}) is ${metres.toFixed(2)}m off`)
 	}
+	t.end()
+})
+
+// If a shift needs a grid file, a loud failure beats a place that is off by 170m.
+test('proj4 strings that need a grid file give no result without it', (t) => {
+	// 52°N 11°E in the grid of Thuringia
+	const [x] = proj4(all['3396'].proj4, 'WGS84', [3637264, 5763510])
+	t.ok(Number.isNaN(x))
 	t.end()
 })

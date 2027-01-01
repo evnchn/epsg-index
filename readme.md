@@ -54,7 +54,9 @@ console.log(all['4326'])
 
 The data comes from the database that [PROJ](https://proj.org/) ships with, which contains the EPSG registry and Esri's additions to it.
 
-The `proj4` strings are meant to work with [Proj4js](http://proj4js.org/). If a coordinate system needs a datum shift, `+towgs84` has the one that PROJ ranks best, except that transformations based on grid files are left out. `accuracy` is the accuracy of that shift in metres. `+towgs84` fits one shift per coordinate system, so in countries that use several regional ones, expect to be off by up to tens of metres.
+The `proj4` strings are meant to work with [Proj4js](http://proj4js.org/). If a coordinate system needs a datum shift, `+towgs84` has the one that PROJ ranks best among those that don't need a grid file, and `accuracy` is its accuracy in metres. `+towgs84` fits one shift per coordinate system, so in countries that use several regional ones, expect to be off by up to tens of metres. If PROJ only has shifts for other areas of the same datum, `+towgs84` has one of those and `accuracy` is `null`.
+
+Some datums, e.g. NAD27(CGQ77), only have grid files. Their strings contain `+nadgrids=<file>` and give `NaN` until you [load that file](https://github.com/proj4js/proj4js#grid-based-datum-adjustments) from [cdn.proj.org](https://cdn.proj.org/).
 
 
 ## Related

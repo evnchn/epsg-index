@@ -50,8 +50,9 @@ const describe = async (id) => {
 				? {...json, components: [bound, ...json.components.slice(1)]}
 				: bound
 			const res = await exportsOf(JSON.stringify(crs))
+			if (proj4 && !res.proj4) throw new Error(`lost the proj4 string of ${id}`)
 			wkt = res.wkt || wkt
-			proj4 = res.proj4 || proj4
+			proj4 = res.proj4
 		}
 	}
 

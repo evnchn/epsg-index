@@ -37,11 +37,16 @@ const list = async (authority) => {
 // The transformation to WGS 84 that PROJ ranks best, among those that `+towgs84`
 // can express, i.e. without grid files.
 const helmertToWgs84 = async (crs) => {
-	const {stdout} = await run(
+	const {stdout, stderr} = await run(
 		'-s', crs, '-t', 'EPSG:4326',
 		'--spatial-test', 'intersects',
 		'-o', 'PROJJSON', '--single-line',
 	)
+	// Esri also has the Moon, Mars, etc.
+	if (stderr.includes('do not belong to the same celestial body')) return {helmert: null, accuracy: null}
+	if (!stdout.startsWith('Candidate operations found: ')) {
+		throw new Error(`projinfo can't look up transformations of ${crs.slice(0, 100)}: ${stderr}`)
+	}
 	const candidates = stdout.split('\n').filter(l => l[0] === '{').map(l => JSON.parse(l))
 	for (const op of candidates) {
 		const steps = (op.steps || [op]).filter(s => s.type === 'Transformation').map(toHelmert)

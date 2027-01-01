@@ -52,10 +52,20 @@ console.log(all['4326'])
 ```
 
 
+The data comes from the database that [PROJ](https://proj.org/) ships with, which contains the EPSG registry and Esri's additions to it.
+
+The `proj4` strings are meant to work with [Proj4js](http://proj4js.org/). If a coordinate system needs a datum shift, `+towgs84` has the one that PROJ ranks best, except that transformations based on grid files are left out. `accuracy` is the accuracy of that shift in metres. `+towgs84` fits one shift per coordinate system, so in countries that use several regional ones, expect to be off by up to tens of metres.
+
+
 ## Related
 
 - [`transform-coordinates`](https://github.com/derhuerst/transform-coordinates) – Transform coordinates from one coordinate system to another. Built on top of `epsg-index`.
 - [python-epsg](https://github.com/geo-data/python-epsg) – A Python API to the EPSG Geodetic Parameter Dataset.
+
+
+## Building
+
+`npm run build` needs PROJ's `projinfo` command, e.g. from `apt install proj-bin` or `brew install proj`.
 
 
 ## Contributing

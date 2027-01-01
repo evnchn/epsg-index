@@ -1,125 +1,91 @@
-import Queue from 'queue'
-import pick from 'lodash.pick'
 import {join as pathJoin} from 'node:path'
-import {writeFile} from 'node:fs'
+import {mkdir, writeFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
-import {request as req} from './request.js'
+import {availableParallelism} from 'node:os'
+import {exportsOf, list, helmertToWgs84} from './projinfo.js'
+import {toTransformation} from './helmert.js'
 
-const getNrOfPages = async () => {
-	const data = await req({q: ''})
-	return Math.ceil(data.number_result / data.results.length)
+const kinds = {
+	ProjectedCRS: 'CRS-PROJCRS',
+	GeodeticCRS: 'CRS-GCENCRS',
+	VerticalCRS: 'CRS-VERTCRS',
+	CompoundCRS: 'CRS-COMPOUNDCRS',
+	EngineeringCRS: 'CRS-ENGCRS',
+	DerivedProjectedCRS: 'CRS-DRVDCRS',
+	DerivedGeographicCRS: 'CRS-DRVDCRS',
 }
 
-const fetchAll = (nrOfPages) => {
-	return new Promise((yay, nay) => {
-		const queue = new Queue({concurrency: 2, autostart: true})
-		let results = []
+const kindOf = ({type, coordinate_system: cs}) => {
+	if (type === 'GeographicCRS') return cs.axis.length === 3 ? 'CRS-GEOG3DCRS' : 'CRS-GEOGCRS'
+	if (!kinds[type]) throw new Error(`unknown type of CRS: ${type}`)
+	return kinds[type]
+}
 
-		const fetch = (i) => {
-			const job = async () => {
-				const data = await req({
-					q: '',
-					// page=0 fails with 422 for some reason 🙄
-					page: i === 0 ? undefined : i,
-				})
-				results = [
-					...results,
-					...data.results,
-				]
+const unitOf = ({coordinate_system: cs}) => {
+	if (!cs) return null // compound
+	const unit = cs.axis[0].unit
+	const name = unit.name || unit
+	return name === 'degree' ? 'degree (supplier to define representation)' : name
+}
+
+const {json: wgs84} = await exportsOf('EPSG:4326')
+
+const describe = async (id) => {
+	let {json, wkt, proj4} = await exportsOf(id)
+	let accuracy = null
+
+	const horizontal = json.components ? json.components[0] : json
+	if (/^(Geographic|Projected)CRS$/.test(horizontal.type)) {
+		const {id: hId} = horizontal
+		const best = await helmertToWgs84(hId ? `${hId.authority}:${hId.code}` : JSON.stringify(horizontal))
+		accuracy = best.accuracy
+		if (best.helmert) {
+			const bound = {
+				type: 'BoundCRS',
+				source_crs: horizontal,
+				target_crs: wgs84,
+				transformation: toTransformation(best.helmert),
 			}
-
-			job.title = i + ''
-			return job
+			const crs = json.components
+				? {...json, components: [bound, ...json.components.slice(1)]}
+				: bound
+			const res = await exportsOf(JSON.stringify(crs))
+			wkt = res.wkt || wkt
+			proj4 = res.proj4 || proj4
 		}
+	}
 
-		queue.addEventListener('error', (ev) => {
-			const {error: err} = ev.detail
-			queue.stop()
-			nay(err)
-		}, {once: true})
-		queue.addEventListener('end', (ev) => {
-			const {error: err} = ev.detail
-			if (!err) yay(results)
-		}, {once: true})
-		queue.addEventListener('success', (ev) => {
-			const {job} = ev.detail
-			console.log(job.title + '/' + nrOfPages)
-		})
-
-		for (let i = 0; i <= nrOfPages; i++) {
-			queue.push(fetch(i))
-		}
-	})
+	const {bbox: b} = json
+	return {
+		code: id.split(':')[1],
+		kind: kindOf(json),
+		name: json.name,
+		wkt,
+		proj4,
+		bbox: b ? [b.north_latitude, b.west_longitude, b.south_latitude, b.east_longitude] : null,
+		unit: unitOf(json),
+		area: json.area || null,
+		accuracy,
+	}
 }
 
-const parseResult = (res) => {
-	return Object.assign(pick(res, [
-		'code', 'kind', 'name'
-	]), {
-		wkt: res.wkt || null,
-		proj4: res.proj4 || null,
-		bbox: res.bbox || null,
-		unit: res.unit || null,
-		area: res.area || null,
-		accuracy: res.accuracy !== 'unknown' ? (res.accuracy || null) : null
-	})
+const ids = new Map()
+// Some codes exist in both registries. EPSG wins.
+for (const id of [...await list('ESRI'), ...await list('EPSG')]) ids.set(id.split(':')[1], id)
+
+const all = {}
+const queue = [...ids.values()]
+await Promise.all(Array.from({length: availableParallelism()}, async () => {
+	while (queue.length) {
+		const crs = await describe(queue.pop())
+		all[crs.code] = crs
+	}
+}))
+
+const dir = fileURLToPath(new URL('..', import.meta.url).href)
+await mkdir(pathJoin(dir, 's'), {recursive: true})
+for (const crs of Object.values(all)) {
+	await writeFile(pathJoin(dir, 's', crs.code + '.json'), JSON.stringify(crs))
 }
-
-const dir = fileURLToPath(new URL('../s', import.meta.url).href)
-
-const storeIndividuals = (index) => {
-	return new Promise((yay, nay) => {
-		const queue = new Queue({concurrency: 8, autostart: true})
-
-		const store = (result) => {
-			const job = (cb) => {
-				const dest = pathJoin(dir, result.code + '.json')
-				writeFile(dest, JSON.stringify(result), cb)
-			}
-
-			job.title = result.code
-			return job
-		}
-
-		queue.addEventListener('error', (ev) => {
-			const {err} = ev.detail
-			queue.stop()
-			nay(err)
-		}, {once: true})
-		queue.addEventListener('end', (ev) => {
-			const {err} = ev.detail
-			if (!err) yay()
-		}, {once: true})
-
-		for (let result of index) {
-			queue.push(store(result))
-		}
-	})
-}
-
-const storeAll = (index) => {
-	return new Promise((yay, nay) => {
-		const all = index.reduce((all, result) => {
-			all[result.code] = result
-			return all
-		}, {})
-
-		const dest = pathJoin(dir, '..', 'all.json')
-		writeFile(dest, JSON.stringify(all), (err) => {
-			if (err) nay(err)
-			else yay()
-		})
-	})
-}
-
-{
-	const nrOfPages = await getNrOfPages()
-
-	const results = await fetchAll(nrOfPages)
-	const index = results.map(parseResult)
-
-	await Promise.all([
-		storeAll(index),
-		storeIndividuals(index)
-	])
-}
+await writeFile(pathJoin(dir, 'all.json'), JSON.stringify(all))
+console.log(`wrote ${Object.keys(all).length} CRSs`)

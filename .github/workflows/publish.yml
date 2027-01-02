@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # for PROJ 9.4, see the readme
     strategy:
       matrix:
         node-version:

@@ -67,7 +67,7 @@ Some datums, e.g. NAD27(CGQ77), only have grid files. Their strings contain `+na
 
 ## Building
 
-`npm run build` needs PROJ's `projinfo` command, e.g. from `apt install proj-bin` or `brew install proj`.
+`npm run build` needs the `projinfo` command of PROJ 9.4, e.g. from `apt install proj-bin` on Ubuntu 24.04. Newer versions write some of Esri's South African systems using `+axis=wsu`, which Proj4js ignores by default, so `npm test` fails with them.
 
 
 ## Contributing

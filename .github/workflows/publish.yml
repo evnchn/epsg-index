@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # for PROJ 9.4, see the readme
     strategy:
       matrix:
         node-version:
@@ -30,6 +30,8 @@ jobs:
     - name: setup npm v11
       run: npm install -g npm@11
 
+    - name: install projinfo
+      run: sudo apt-get update && sudo apt-get install -y proj-bin
     - run: npm install
 
     - run: npm run build

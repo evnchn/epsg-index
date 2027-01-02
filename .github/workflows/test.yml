@@ -10,7 +10,7 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # for PROJ 9.4, see the readme
     strategy:
       matrix:
         node-version: ['18', '20']
@@ -22,6 +22,8 @@ jobs:
       uses: actions/setup-node@v1
       with:
         node-version: ${{ matrix.node-version }}
+    - name: install projinfo
+      run: sudo apt-get update && sudo apt-get install -y proj-bin
     - run: npm install
 
     - run: npm run build

@@ -52,10 +52,22 @@ console.log(all['4326'])
 ```
 
 
+The data comes from the database that [PROJ](https://proj.org/) ships with, which contains the EPSG registry and Esri's additions to it.
+
+The `proj4` strings are meant to work with [Proj4js](http://proj4js.org/). If a coordinate system needs a datum shift, `+towgs84` has the one that PROJ ranks best among those that don't need a grid file, and `accuracy` is its accuracy in metres. `+towgs84` fits one shift per coordinate system, so in countries that use several regional ones, expect to be off by up to tens of metres. If PROJ only has shifts for other areas of the same datum, `+towgs84` has one of those and `accuracy` is `null`, except for Esri's systems, which then have no shift.
+
+Some datums, e.g. NAD27(CGQ77), only have grid files. Their strings contain `+nadgrids=<file>` and give `NaN` until you [load that file](https://github.com/proj4js/proj4js#grid-based-datum-adjustments) from [cdn.proj.org](https://cdn.proj.org/).
+
+
 ## Related
 
 - [`transform-coordinates`](https://github.com/derhuerst/transform-coordinates) – Transform coordinates from one coordinate system to another. Built on top of `epsg-index`.
 - [python-epsg](https://github.com/geo-data/python-epsg) – A Python API to the EPSG Geodetic Parameter Dataset.
+
+
+## Building
+
+`npm run build` needs the `projinfo` command of PROJ 9.4, e.g. from `apt install proj-bin` on Ubuntu 24.04. Newer versions write some of Esri's South African systems using `+axis=wsu`, which Proj4js ignores by default, so `npm test` fails with them.
 
 
 ## Contributing

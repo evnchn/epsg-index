@@ -1,7 +1,7 @@
 import {join as pathJoin} from 'node:path'
 import {mkdir, writeFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
-import {availableParallelism} from 'node:os'
+import {cpus} from 'node:os'
 import {exportsOf, list, shiftToWgs84} from './projinfo.js'
 
 const kinds = {
@@ -75,7 +75,7 @@ for (const id of [...await list('ESRI'), ...await list('EPSG')]) ids.set(id.spli
 
 const all = {}
 const queue = [...ids.values()]
-await Promise.all(Array.from({length: availableParallelism()}, async () => {
+await Promise.all(Array.from({length: cpus().length}, async () => {
 	while (queue.length) {
 		const crs = await describe(queue.pop())
 		all[crs.code] = crs
